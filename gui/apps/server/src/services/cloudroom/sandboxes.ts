@@ -1504,11 +1504,6 @@ export class SandboxDirectory {
     return z.object({ probabilities: z.record(z.string(), z.number()).nullable(), ranked: z.array(z.string()).default([]) }).parse(value);
   }
 
-  /** Onboarding failures and the install ID link, saved with this account (ADR 0201). */
-  setupEvent(event: string, context: Record<string, unknown>): Promise<unknown> {
-    return this.call({ event, context }, "setup-events");
-  }
-
   /** Backup voice transcription on the website, or null when signed out. */
   async transcribe(file: File): Promise<string | null> {
     const account = await this.account();

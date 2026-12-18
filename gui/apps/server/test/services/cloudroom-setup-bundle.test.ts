@@ -22,11 +22,12 @@ const plugins = { list: () => [] } as unknown as PluginService;
 const catalog = { installPlan: async () => { throw new Error("no catalog plugins in these bundles"); } };
 const bundle = (rest: object) => ({ bundle: { version: 1, exportedAt: "2026-12-05T00:00:00.000Z", ...rest } });
 const SAFETY = ["commandGuardEnabled", "macCommandReviewEnabled", "machineGitCredentialsEnabled", "telemetryEnabled", "bugReportsEnabled"] as const;
+// Telemetry and bug reports ship off: this build sends nothing until a person turns them on.
+const DEFAULTS = { commandGuardEnabled: true, macCommandReviewEnabled: true, machineGitCredentialsEnabled: true, telemetryEnabled: false, bugReportsEnabled: false };
 
 it("a shared setup can't turn off the command guard, Mac command review, Git credentials, telemetry or bug reports (#3694)", async () => {
   await withTestHarness(async (harness) => {
-    const on = Object.fromEntries(SAFETY.map((key) => [key, true]));
-    expect(getAppSettings(harness.db)).toMatchObject(on);
+    expect(getAppSettings(harness.db)).toMatchObject(DEFAULTS);
     const body = bundle({ settings: { ...Object.fromEntries(SAFETY.map((key) => [key, false])), showKeyboardHints: false } });
 
     // The dialog's Apply posts the bundle it described, which no longer carries them. A raw body can't either.
@@ -34,7 +35,7 @@ it("a shared setup can't turn off the command guard, Mac command review, Git cre
     for (const key of SAFETY) expect(asked.body.bundle.settings).not.toHaveProperty(key);
     for (const sent of [asked.body, body]) await applySetupBundle(harness.deps, plugins, undefined, sent);
 
-    expect(getAppSettings(harness.db)).toMatchObject({ ...on, showKeyboardHints: false });
+    expect(getAppSettings(harness.db)).toMatchObject({ ...DEFAULTS, showKeyboardHints: false });
   });
 });
 

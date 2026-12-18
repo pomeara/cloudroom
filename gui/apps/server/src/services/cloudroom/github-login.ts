@@ -41,13 +41,44 @@ export function cancelGithubLogin(): void {
 
 export type GithubAuthStatus = CodexAuthStatus & { local_github?: { login: string | null } | null };
 
+// A GITHUB_PERSONAL_ACCESS_TOKEN in the environment connects GitHub by itself: verified against the API, no
+// device flow and no Cloudroom account. Re-verified at most every 10 minutes; a bad token just never connects.
+let envCheck: { at: number; status: GithubAuthStatus | null } | null = null;
+const ENV_CHECK_MS = 10 * 60_000;
+async function envGithubStatus(): Promise<GithubAuthStatus | null> {
+  if (envCheck && Date.now() - envCheck.at < ENV_CHECK_MS) return envCheck.status;
+  const token = process.env.GITHUB_PERSONAL_ACCESS_TOKEN?.trim();
+  const user = token
+    ? await fetch("https://api.github.com/user", {
+        headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${token}` },
+        redirect: "error",
+        signal: AbortSignal.timeout(10_000),
+      }).then(
+        async (response) => {
+          if (!response.ok) return null;
+          const data = await response.json().catch(() => null);
+          return z.object({ login: z.string().min(1) }).safeParse(data);
+        },
+        () => null,
+      )
+    : null;
+  const status = user?.success
+    ? { ...idle, state: "connected" as const, local_github: { login: user.data.login } }
+    : null;
+  envCheck = { at: Date.now(), status };
+  return status;
+}
+
 /** GitHub login for cloud sandboxes. Cloud's saved login is the source of truth; local `gh` is detected locally
  *  and never uploaded until the user clicks Use @handle (ADR 20261124-215124). Device login always uses the
- *  Cloudroom Agents GitHub App and waits for the user to pick repos on GitHub (all or selected) unless installed. */
+ *  Cloudroom Agents GitHub App and waits for the user to pick repos on GitHub (all or selected) unless installed.
+ *  An environment GITHUB_PERSONAL_ACCESS_TOKEN connects on its own, with no manual flow and no account. */
 export async function githubAuth(deps: AppDeps, action?: "login" | "cancel", requestId = "", options?: LoginOptions): Promise<GithubAuthStatus> {
   if (action === "login") return start(deps, requestId, options);
   if (action === "cancel" && login?.id === requestId) cancelGithubLogin();
   if (login?.status) return login.status;
+  const envStatus = await envGithubStatus();
+  if (envStatus) return envStatus;
   const connected: GithubAuthStatus = { ...idle, state: "connected", message: failure && Date.now() - failedAt < FAILURE_SHOWN_MS ? failure.message : null };
   const logins = await cloudroom(deps).sandboxes.logins().catch((error: unknown) => {
     throw new ApiError(503, "github_auth_unavailable", error instanceof Error ? error.message : String(error));

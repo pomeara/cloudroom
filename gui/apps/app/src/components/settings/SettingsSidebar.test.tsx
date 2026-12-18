@@ -142,9 +142,7 @@ describe("SettingsSidebarContent navigation", () => {
     fireEvent.change(search, { target: { value: "thme" } });
     expect(resultLabels()[0]).toBe("ThemeAppearance");
     fireEvent.change(search, { target: { value: "how to disable telemetry" } });
-    expect(resultLabels()).toEqual([
-      "Share usage data and setup errorsGeneral › Privacy & diagnostics",
-    ]);
+    expect(resultLabels()).toEqual([]);
     fireEvent.change(search, { target: { value: "archived" } });
     fireEvent.keyDown(search, { key: "Enter" });
     expect(screen.getByTestId("location").textContent).toBe(

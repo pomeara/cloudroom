@@ -114,7 +114,6 @@ function useSettingsStoryState() {
   const [richTextEditing, setRichTextEditing] = useState(false);
   const [steerActiveThreadOnEnter, setSteerActiveThreadOnEnter] =
     useState(false);
-  const [telemetryEnabled, setTelemetryEnabled] = useState(true);
   const [managedBranchPrefix, setManagedBranchPrefix] = useState(
     defaultAppSettings.managedBranchPrefix,
   );
@@ -138,8 +137,6 @@ function useSettingsStoryState() {
     rewriteLocalhostLinks,
     richTextEditing,
     steerActiveThreadOnEnter,
-    telemetryEnabled,
-    setTelemetryEnabled,
     showDiagnosticEvents,
     setAppearance,
     setCollapseFinishedTurns,
@@ -211,10 +208,6 @@ function GeneralSettingsStory({
       />
       <VoiceInputStory />
       <PrivacySettingsSection
-        telemetryEnabled={state.telemetryEnabled}
-        onTelemetryEnabledChange={state.setTelemetryEnabled}
-        bugReportsEnabled
-        onBugReportsEnabledChange={() => {}}
         disabled={false}
         enabled={state.showDiagnosticEvents}
         onEnabledChange={state.setShowDiagnosticEvents}

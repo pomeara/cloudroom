@@ -12,9 +12,6 @@ import { GeneralSettingsSection, PrivacySettingsSection } from "./SettingsView";
 afterEach(cleanup);
 
 function renderSection(overrides?: {
-  telemetryAllowed?: boolean;
-  telemetryEnabled?: boolean;
-  onTelemetryEnabledChange?: (enabled: boolean) => void;
   managedBranchPrefix?: string;
   onManagedBranchPrefixChange?: (prefix: string) => void;
 }) {
@@ -44,13 +41,6 @@ function renderSection(overrides?: {
         disabled={false}
         enabled={false}
         onEnabledChange={vi.fn()}
-        telemetryAllowed={overrides?.telemetryAllowed ?? true}
-        telemetryEnabled={overrides?.telemetryEnabled ?? true}
-        onTelemetryEnabledChange={
-          overrides?.onTelemetryEnabledChange ?? vi.fn()
-        }
-        bugReportsEnabled
-        onBugReportsEnabledChange={vi.fn()}
       />
     </>,
   );
@@ -114,29 +104,4 @@ describe("new branch prefix setting", () => {
     expect(input.value).toBe("bb/");
     expect(onChange).not.toHaveBeenCalled();
   });
-});
-
-it("shows the saved telemetry preference and allows opting out", () => {
-  const onChange = vi.fn();
-  renderSection({ onTelemetryEnabledChange: onChange });
-  const toggle = screen.getByRole("switch", {
-    name: "Share usage data and setup errors",
-  });
-  expect(toggle.getAttribute("aria-checked")).toBe("true");
-  fireEvent.click(toggle);
-  expect(onChange).toHaveBeenCalledWith(false);
-  cleanup();
-  renderSection({ telemetryEnabled: false });
-  expect(
-    screen
-      .getByRole("switch", { name: "Share usage data and setup errors" })
-      .getAttribute("aria-checked"),
-  ).toBe("false");
-  cleanup();
-  renderSection({ telemetryAllowed: false, telemetryEnabled: true });
-  const envDisabled = screen.getByRole("switch", {
-    name: "Share usage data and setup errors",
-  });
-  expect(envDisabled.getAttribute("aria-checked")).toBe("false");
-  expect(envDisabled.hasAttribute("disabled")).toBe(true);
 });

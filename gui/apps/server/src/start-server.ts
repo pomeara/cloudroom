@@ -1,4 +1,4 @@
-import { cloudroom, configuredWebsite } from "./services/cloudroom/commands.js";
+import { cloudroom } from "./services/cloudroom/commands.js";
 import { cancelClaudeToken } from "./services/cloudroom/claude-token.js";
 import { serve } from "@hono/node-server";
 import { existsSync } from "node:fs";
@@ -67,7 +67,7 @@ import { installThreadPurpose } from "./services/threads/thread-purpose.js";
 import { installProjectSummaries } from "./services/cloudroom/project-nudge.js";
 import { installAuthFailureTelemetry } from "./services/system/auth-failure-telemetry.js";
 import { installPlanLimitTelemetry } from "./services/system/plan-limit-telemetry.js";
-import { createTelemetryPrivacyFilter, createTelemetryService } from "./services/system/telemetry.js";
+import { createNoopTelemetryService } from "./services/system/telemetry.js";
 import { TerminalSessionLifecycle } from "./services/terminals/terminal-session-lifecycle.js";
 import { createLifecycleDedupers } from "./lifecycle-dedupers.js";
 import type { ServerRuntimeConfig } from "./types.js";
@@ -226,15 +226,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
   await setMacCommandReview({ config: runtimeConfig }, initialSettings.macCommandReviewEnabled).catch((error) => {
     logger.warn({ err: error }, "Failed to mirror Mac-command review setting");
   });
-  const telemetry = await createTelemetryService({
-    appSurface: serverConfig.ROOM_APP_SURFACE,
-    appVersion: serverConfig.ROOM_APP_VERSION,
-    dataDir: serverConfig.ROOM_DATA_DIR,
-    desktopVersion: process.env.ROOM_DESKTOP_VERSION,
-    enabled: serverConfig.ROOM_TELEMETRY && isProduction,
-    telemetryEnabled: initialSettings.telemetryEnabled,
-    logger,
-  });
+  const telemetry = createNoopTelemetryService();
 
   const machineAuth = await createMachineAuthService({
     dataDir: serverConfig.ROOM_DATA_DIR,
@@ -311,18 +303,6 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
     historyStore, liveStreamBuffer, cloudHistoryCache, searchIndex,
   });
   cloud.start();
-  telemetry.setPlanSource(() => cloud.sandboxes.currentPlan());
-  telemetry.setPrivacyFilter(createTelemetryPrivacyFilter({
-    db,
-    getCustomModels: () => runtimeConfig.customModels,
-    providerRegistry,
-  }));
-  telemetry.setTargetSource(async () => {
-    const account = await cloud.sandboxes.account();
-    return account
-      ? { website: account.website, authorization: `Basic ${Buffer.from(`${account.userId}:${account.token}`).toString("base64")}` }
-      : { website: configuredWebsite() };
-  });
   const stopFirstResponseTelemetry = installFirstResponseTelemetry({ db, hub, telemetry }, (threadId, at) => cloud.sandboxes.wokeSince(threadId, at), (threadId, at) => cloud.sandboxes.startupSince(threadId, at), (threadId) => cloud.sandboxes.isStartRefused(threadId));
   const stopAuthFailureTelemetry = installAuthFailureTelemetry({ db, logger, telemetry, telemetryAllowed: serverConfig.ROOM_TELEMETRY });
   const stopPlanLimitTelemetry = installPlanLimitTelemetry({ db, telemetry, dataDir: runtimeConfig.dataDir, logger });
@@ -401,7 +381,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
     },
   });
 
-  startSetupTelemetry({ telemetry, config: runtimeConfig, logger, db, sandboxes: cloud.sandboxes, telemetryAllowed: serverConfig.ROOM_TELEMETRY });
+  startSetupTelemetry({ config: runtimeConfig });
 
   pluginService.bindSdk({
     baseUrl: `http://127.0.0.1:${serverConfig.ROOM_SERVER_PORT}`,

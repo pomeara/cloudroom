@@ -1,38 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { randomUUID } from "node:crypto";
 import type { CustomProviderModel } from "@cloudroom/config/app-managed-config";
-import { DEFAULTS } from "@cloudroom/config/defaults";
 import { getInstalledPlugin, type DbConnection } from "@cloudroom/db";
 import { isPublicModel } from "@cloudroom/domain";
 import type { DownloadableLocalEngineId } from "@cloudroom/process-utils/local-models";
 import type { PiSetupEvent } from "@cloudroom/server-contract";
-import { readOrCreateSecretFile } from "@cloudroom/secret-storage";
-import type { AppSurface, RequestAppSurface } from "@cloudroom/config/app-surface";
-import type { ServerLogger } from "../../types.js";
+import type { RequestAppSurface } from "@cloudroom/config/app-surface";
 import { isPublicPlugin } from "../plugins/plugin-registration.js";
 import type { ProviderRegistryService } from "../providers/provider-registry.js";
-import turnOrigins from "./turn-origins.json" with { type: "json" };
 import { modelName } from "./usage-analytics.js";
-
-export const TELEMETRY_ID_FILE_NAME = "telemetry-id";
-/** Events wait in memory and reach our own server through the website in batches (ADR 20261102-201050). */
-const BATCH_SIZE = 100, MAX_QUEUED = 1_000, FIRST_FLUSH_MS = 10_000, FLUSH_MS = 60_000, FEATURE_FLUSH_MS = 60 * 60_000;
-
-const telemetryAppSurfaceStorage = new AsyncLocalStorage<RequestAppSurface>();
-
-// The app records its best estimate. Reports reapply the latest rules to the original codes.
-function turnOrigin(properties: Record<string, unknown>): string {
-  for (const [field, groups] of Object.entries(turnOrigins)) {
-    const code = String(properties[field] ?? "");
-    for (const [origin, codes] of Object.entries(groups)) {
-      if (origin !== "unknown" && codes.includes(code)) return origin;
-    }
-  }
-  return "unknown";
-}
-
-/** Where a thread runs: on this computer, in its own cloud sandbox, or on the older shared cloud VM. */
-export type TelemetryExecution = "local" | "cloud_sandbox" | "cloud_vm";
 
 /** The desktop app's first-run setup funnel: which step people see, act on, finish, skip, or leave. */
 export const SETUP_STEPS = ["account", "agent", "github", "project", "first_agent"] as const;
@@ -42,9 +17,11 @@ export const SETUP_DETAILS = ["github", "gitlab", "google", "email", "claude", "
 
 export type TelemetryValue = string | number | boolean | null;
 
+/** Where a thread runs: on this computer, in its own cloud sandbox, or on the older shared cloud VM. */
+export type TelemetryExecution = "local" | "cloud_sandbox" | "cloud_vm";
+
 export type TelemetryEvent =
   | { name: "app_started"; properties?: { update_needs_password: boolean } }
-  /** Onboarding telemetry (ADR 0198); built in services/cloudroom/setup-telemetry.ts. */
   | { name: "setup_snapshot" | "agent_connect" | "cli_install" | "account_sign_in_failed" | "update_install" | "update_ready" | "app_crash" | "windows_install"; properties: Record<string, TelemetryValue> }
   | {
       name: "thread_created";
@@ -56,7 +33,6 @@ export type TelemetryEvent =
         imported?: true;
       };
     }
-  /** A thread moved to another harness or model in place (ADR 0211), or switched models in a Cloud session. */
   | {
       name: "harness_switched";
       properties: {
@@ -72,7 +48,6 @@ export type TelemetryEvent =
         error_message?: string | null;
       };
     }
-  /** A thread moved between Local and Cloud. */
   | {
       name: "teleport";
       properties: {
@@ -150,8 +125,6 @@ export type TelemetryEvent =
   | { name: "pi_setup"; properties: PiSetupEvent }
   | { name: "settings_search_no_results"; properties: { query: string } }
   | { name: "bug_report_clicked" }
-  /** Thread share links (docs/scopes/thread-share-links.md#tracking). `share_id` is a hash of the link's token, never
-   *  the token, and null while the thread has no link. */
   | { name: "share"; properties: { action: ShareAction; share_id: string | null; provider?: string; execution?: TelemetryExecution } }
   | {
       name: "plugin_installed";
@@ -162,26 +135,19 @@ export type TelemetryEvent =
         source_kind: "builtin" | "git" | "npm" | "path";
       };
     }
-  /** Plugin use counts and which plugins are on; built in services/plugins/plugin-usage-telemetry.ts. */
   | { name: "plugin_usage"; properties: { plugin_id: string; tool: number; cli: number; mention: number; ui: number } }
   | { name: "plugins_snapshot"; properties: { enabled: string; disabled: string } }
-  /** Local threads' tokens per UTC `day`, agent and model; built in token-telemetry.ts. `input` excludes cache reads. */
   | {
       name: "token_usage";
       properties: { day: string; provider: string; model: string; is_child_thread: boolean; input: number; cached: number; cache_write: number; output: number; turns: number };
     }
-  /** Skills run and agents started on this computer per finished UTC `day`; built in skill-telemetry.ts. */
   | { name: "skill_usage"; properties: { day: string; skill_runs: number; threads: number } }
-  /** Local and Cloud agent turn duration (seconds) per UTC `day`; built in agent-hours-telemetry.ts. */
   | { name: "agent_hours"; properties: { day: string; local_s: number; cloud_s: number } }
   | {
-      /** A sent message that got no reply and no error (first-response-telemetry.ts). */
       name: "turn_silent";
       properties: {
-        /** `no_reply`: no output 10 minutes after the send. `empty`: the turn ended as completed with no output. */
         reason: "no_reply" | "empty"; ms: number; execution: TelemetryExecution; is_child_thread: boolean;
         message_source: "queued_message" | "thread_create" | "thread_send"; provider: string; model: string | null;
-        /** The thread's status at that moment, and whether the agent started a turn for the message. */
         thread_status: string; turn_started: boolean;
         started_by?: string; first_agent?: true;
       };
@@ -189,26 +155,16 @@ export type TelemetryEvent =
   | {
       name: "turn_failed";
       properties: {
-        /** The provider's category, else Cloud's, else our own code (`host-disconnected`, `rpc-timeout`), else `unknown`. */
         execution: TelemetryExecution; is_child_thread: boolean; provider: string; error_category: string; error_message: string | null; first_agent?: true;
-        /** The provider's HTTP status and code, when it gave them. */
         http_status?: number; provider_code?: string;
         failure_stage?: "before_accept" | "before_output" | "after_output";
-        /** Local Hermes failures, measured from the latest request. */
         hermes_stage?: "before_accept" | "before_output" | "after_output";
         ms?: number; attempt?: number; model?: string | null; local_engine?: DownloadableLocalEngineId | null;
-        /** `person` (typed in the app), `script` (API or CLI), `agent`, or `system`; absent when the request didn't record it. */
         started_by?: string;
-        /** A Cloud prompt Cloud refused (auth-failure-telemetry.ts): Core's code, step, this computer's logins, and the default agent. */
         cloud_code?: string | null; cloud_step?: string | null; local_logins?: string; default_agent?: string;
-        /** `host-disconnected` (a new daemon instance replaced the host's, #2742): why, as far as the server can tell
-         *  (`daemon_died`, `computer_restarted`, `app_restarted`, or `daemon_replaced`: swapped while both stayed up), the
-         *  seconds since the old daemon's last heartbeat or close, and its WebSocket close code when the server saw one. */
         disconnect_kind?: string;
         daemon_gone_s?: number;
         socket_close_code?: number;
-        /** `host-disconnected` after the host daemon died (#2742): its exit code or signal, the reason it left
-         *  (`uncaughtException`, `memory`, or its logged shutdown reason like `SIGTERM`), uptime, and free and total memory. */
         daemon_exit_code?: number | null;
         daemon_exit_signal?: string | null;
         daemon_exit_reason?: string | null;
@@ -217,38 +173,27 @@ export type TelemetryEvent =
         total_mem_mb?: number;
       };
     }
-  /** A thread a plan limit stopped runs again (plan-limit-telemetry.ts): how long it waited, and what got it going. */
   | {
       name: "plan_limit_resolved";
       properties: { provider: string; execution: TelemetryExecution; is_child_thread: boolean; how: "account_switch" | "agent_switch" | "retry" | "user"; blocked_ms: number };
     }
-  /** The plan-limit card showed, once per limit per app run. Its clicks are `account_switch` (`where: limit_card`) and `harness_switched` (`resend`). */
   | { name: "limit_card"; properties: { provider: string; execution: TelemetryExecution; can_switch_account: boolean; other_agents: number } }
   | { name: "upgrade_prompt"; properties: { where: (typeof UPGRADE_PROMPTS)[number]; action: "viewed" | "clicked"; detail?: UpgradePromptDetail } }
   | { name: "activation_step"; properties: { step: ActivationStep; action: "clicked" | "done" | "hidden" } }
-  /** The sidebar's import and sign-in offers for new users (docs/scopes/ghost-chats.md). `held_out`: one install in five gets none. */
   | { name: "ghost_chats"; properties: { ask: "import" | "connect"; action: (typeof GHOST_ACTIONS)[number]; agent?: string } }
   | { name: "popup"; properties: { popup: Popup; action: "viewed" | "closed" | PopupDetail } }
-  /** A card at the top right (docs/scopes/corner-cards.md). `viewed`: a new showing started. `key` names the showing; `variant` is its design. */
   | { name: "corner"; properties: { card: CornerCard; key: string; action: "viewed" | CornerAnswer; variant?: string } }
-  /** Monthly Wrapped (docs/scopes/wrapped.md): the top-right card and the Story it opens. `month` is `2026-10`. */
   | { name: "wrapped"; properties: { month: string; action: (typeof WRAPPED_ACTIONS)[number] } }
   | { name: "prompt_suggestion"; properties: { action: "shown" | "accepted"; provider: string } }
-  /** The "save as skill" card on a thread that repeats a job (docs/scopes/skill-suggestions.md). */
   | { name: "skill_suggestion"; properties: { action: "shown" | "accepted" | "dismissed" } }
   | { name: "cloud_choice"; properties: { action: (typeof CLOUD_CHOICE_ACTIONS)[number]; reason: (typeof CLOUD_CHOICE_REASONS)[number] | null } }
-  /** Hourly counts of composer & IDE feature use per execution target; numbers only, never text or names. */
   | { name: "feature_usage"; properties: { execution: FeatureUsageExecution } & Partial<Record<FeatureUsageKey, number>> }
-  /** Hourly app responsiveness per surface, added up from the window's reports (routes/ui-perf.ts); numbers only. */
   | { name: "ui_health"; properties: UiHealthSample }
   | { name: "desktop_cpu"; properties: { avg_pct: number; peak_pct: number; high_s: number; sampled_s: number } }
-  /** A Local message the queue failed or dropped (services/threads/queue-drain-failure.ts). */
   | { name: "queue_delivery"; properties: { outcome: "failed" | "dropped"; message: string; waiting_on: string | null; thread_status: string | null; error: string | null; detail: string | null } };
 
-/** `opened` is a click on the Share button and `copied` one on Copy. The website adds what viewers do. */
 export const SHARE_CLICKS = ["opened", "copied"] as const;
 export type ShareAction = (typeof SHARE_CLICKS)[number] | "created" | "updated" | "stopped" | "continued";
-/** `viewed`: the card showed. `opened`: the Story opened. `closed`: the card's X. Then the Story's three buttons. */
 export const WRAPPED_ACTIONS = ["viewed", "opened", "closed", "saved", "copied", "shared"] as const;
 export const CLOUD_CHOICE_ACTIONS = ["picked_local", "cloud_blocked", "forced_local", "switched_agent"] as const;
 export const CLOUD_CHOICE_REASONS = ["signed_out", "agent_unsupported", "agent_not_in_cloud", "claude_not_connected", "queue", "region"] as const;
@@ -262,9 +207,6 @@ export const POPUPS = ["credits", "star", "install", "star_card", "cloud_card"] 
 export type Popup = (typeof POPUPS)[number];
 export const POPUP_DETAILS = ["starred", "opened", "already", "migrated"] as const;
 export type PopupDetail = (typeof POPUP_DETAILS)[number];
-/** The cards at the top right, as the app's corner module lists them (packages/shared-ui/src/lib/corner.ts).
- *  `build` is the "build next" note on the chat input (docs/scopes/build-next.md): it never shows at the top right,
- *  and only keeps its showings and answers in the same record. Its `variant` is the bet the user ticked. */
 export const CORNER_CARDS = ["invite", "call", "checklist", "wrapped", "loop", "scan", "partner", "build"] as const;
 export type CornerCard = (typeof CORNER_CARDS)[number];
 export const CORNER_ANSWERS = ["opened", "closed"] as const;
@@ -278,18 +220,12 @@ export const FEATURE_USAGE_KEYS = [
 export type FeatureUsageKey = (typeof FEATURE_USAGE_KEYS)[number];
 export const FEATURE_USAGE_EXECUTIONS = ["local", "cloud_sandbox", "cloud_vm", "app"] as const;
 export type FeatureUsageExecution = (typeof FEATURE_USAGE_EXECUTIONS)[number];
-/** `ui_health` keeps the hour's highest value of these, and adds up the rest. */
-const UI_HEALTH_PEAKS: readonly string[] = ["max_freeze_ms", "heap_mb", "dom_nodes", "thread_open_max_ms"];
 export type UiHealthKey =
   | "minutes" | "freezes" | "freezes_1s" | "freeze_ms" | "jank_ms" | "page_loads" | "thread_opens" | "thread_open_ms"
   | "max_freeze_ms" | "heap_mb" | "dom_nodes" | "thread_open_max_ms";
 export type UiHealthSample = Partial<Record<UiHealthKey, number>>;
-const PLANS = ["free", "pro", "super", "ultra"];
 
 export type PluginTelemetryProperties = Record<string, TelemetryValue>;
-
-/** Where batches go. Signed-in apps add their login, so the website can save the verified account with the events. */
-export type TelemetryTarget = { website: string; authorization?: string };
 
 /** Masks custom/non-public model names and private/custom provider IDs before events leave this computer. */
 export interface TelemetryPrivacyFilter {
@@ -297,6 +233,7 @@ export interface TelemetryPrivacyFilter {
   isPrivateProvider(provider: string): boolean;
 }
 
+/** Used when building user-initiated bug reports, so private providers and models never leave in them. */
 export function createTelemetryPrivacyFilter(args: {
   db: DbConnection;
   getCustomModels: () => readonly CustomProviderModel[];
@@ -340,68 +277,17 @@ export function createTelemetryPrivacyFilter(args: {
   };
 }
 
-function sanitizeTelemetryProperties(
-  name: string,
-  eventProperties: Record<string, unknown>,
-  filter: TelemetryPrivacyFilter | null,
-): Record<string, unknown> {
-  let patched: Record<string, unknown> | null = null;
-  const set = (key: string, value: string | null): void => {
-    patched ??= { ...eventProperties };
-    patched[key] = value;
-  };
-  let privateProvider = false;
-  if (filter) {
-    const providerKeys =
-      name === "harness_switched"
-        ? ["from", "to"]
-        : name === "cli_install"
-          ? ["cli"]
-          : ["provider", "default_agent"];
-    for (const key of providerKeys) {
-      const value = eventProperties[key];
-      if (typeof value === "string" && filter.isPrivateProvider(value)) {
-        set(key, "custom");
-        if (key === "provider" || key === "cli") privateProvider = true;
-      }
-    }
-  }
-  if (privateProvider && name === "cli_install" && typeof eventProperties.message === "string") {
-    set("message", null);
-  }
-  const model = eventProperties.model;
-  if (typeof model === "string" && model.trim().length > 0 && (privateProvider || (filter ? filter.isPrivateModel(model) : !isPublicModel(model)))) {
-    set("model", "custom");
-  }
-  return patched ?? eventProperties;
-}
-
 export interface TelemetryService {
   capture(event: TelemetryEvent): void;
   capturePlugin(pluginId: string, name: string, properties: PluginTelemetryProperties): void;
   recordFeatureUsage(execution: FeatureUsageExecution, counts: Partial<Record<FeatureUsageKey, number>>): void;
   recordUiHealth(sample: UiHealthSample): void;
   recordDesktopCpu(percent: number, elapsedMs: number): void;
-  /** Sends the hour's usage and performance summaries now. */
   flushHourly(): void;
   flush(): Promise<void>;
   isEnabled(): boolean;
   pendingCount(): number;
   setEnabled(enabled: boolean): void;
-  setPlanSource(source: () => string | null): void;
-  setPrivacyFilter(filter: TelemetryPrivacyFilter): void;
-  setTargetSource(source: () => Promise<TelemetryTarget>): void;
-}
-
-interface CreateTelemetryServiceArgs {
-  appSurface: AppSurface;
-  appVersion: string;
-  dataDir: string;
-  /** Cloudroom release stamp, like "v66". Unset outside the desktop app. */
-  desktopVersion?: string | undefined;
-  enabled: boolean;
-  telemetryEnabled: boolean;
-  logger: ServerLogger;
 }
 
 const noopTelemetryService: TelemetryService = {
@@ -415,9 +301,6 @@ const noopTelemetryService: TelemetryService = {
   isEnabled: () => false,
   pendingCount: () => 0,
   setEnabled: () => {},
-  setPlanSource: () => {},
-  setPrivacyFilter: () => {},
-  setTargetSource: () => {},
 };
 
 export function createNoopTelemetryService(): TelemetryService {
@@ -425,6 +308,8 @@ export function createNoopTelemetryService(): TelemetryService {
 }
 
 /** The surface of the request being handled (`desktop`, `web`, `mobile`, `api`); undefined outside a request. */
+const telemetryAppSurfaceStorage = new AsyncLocalStorage<RequestAppSurface>();
+
 export function currentAppSurface(): RequestAppSurface | undefined {
   return telemetryAppSurfaceStorage.getStore();
 }
@@ -434,163 +319,4 @@ export function runWithTelemetryAppSurface<T>(
   callback: () => T,
 ): T {
   return telemetryAppSurfaceStorage.run(appSurface, callback);
-}
-
-export async function createTelemetryService(
-  args: CreateTelemetryServiceArgs,
-): Promise<TelemetryService> {
-  if (!args.enabled || args.appVersion === DEFAULTS.appVersion) {
-    return noopTelemetryService;
-  }
-  let distinctId: Promise<string> | null = null;
-  const readDistinctId = () => (distinctId ??= readOrCreateSecretFile({
-    bytes: 16,
-    dataDir: args.dataDir,
-    encoding: "hex",
-    fileName: TELEMETRY_ID_FILE_NAME,
-  }).catch((error: unknown) => {
-    distinctId = null;
-    throw error;
-  }));
-  let telemetryEnabled = args.telemetryEnabled;
-  let planSource: () => string | null = () => null;
-  let privacyFilter: TelemetryPrivacyFilter | null = null;
-  let targetSource: (() => Promise<TelemetryTarget>) | null = null;
-  const queue: { id: string; name: string; at: string; properties: object }[] = [];
-  const featureCounts = new Map<FeatureUsageExecution, Partial<Record<FeatureUsageKey, number>>>();
-  const uiHealth = new Map<RequestAppSurface, UiHealthSample>();
-  const emptyCpu = () => ({ percentMs: 0, peak: 0, highMs: 0, sampledMs: 0 });
-  let cpu = emptyCpu();
-  let flushing: Promise<void> | null = null;
-  let optOuts = 0;
-  const sendBatches = async (): Promise<void> => {
-    while (targetSource && queue.length > 0) {
-      const startedAt = optOuts;
-      const batch = queue.slice(0, BATCH_SIZE);
-      const { website, authorization } = await targetSource();
-      if (optOuts !== startedAt) return; // Turned off during that wait: this copy of the batch must not leave.
-      const installId = await readDistinctId();
-      if (optOuts !== startedAt) return;
-      const response = await fetch(`${website}/api/desktop/events`, {
-        body: JSON.stringify({ install_id: installId, events: batch }),
-        headers: { "content-type": "application/json", ...(authorization ? { authorization } : {}) },
-        method: "POST",
-        redirect: "error",
-        signal: AbortSignal.timeout(15_000),
-      });
-      // A 400 will never succeed. Anything else stays queued for the next flush, and the event IDs drop any duplicates.
-      if (optOuts !== startedAt || (!response.ok && response.status !== 400)) return;
-      queue.splice(0, batch.length);
-    }
-  };
-  const flush = (): Promise<void> => {
-    flushing ??= sendBatches()
-      .catch((error: unknown) => { args.logger.debug({ err: error }, "Telemetry batch send failed"); })
-      .finally(() => { flushing = null; });
-    return flushing;
-  };
-  setTimeout(() => void flush(), FIRST_FLUSH_MS).unref();
-  setInterval(() => void flush(), FLUSH_MS).unref();
-  const commonProperties = {
-    app_version: args.appVersion,
-    arch: process.arch,
-    cloudroom_version: args.desktopVersion ?? null,
-    platform: process.platform,
-  };
-  const send = (name: string, eventProperties: Record<string, unknown>): void => {
-    if (!telemetryEnabled) return;
-    const appSurface = telemetryAppSurfaceStorage.getStore() ?? args.appSurface;
-    const plan = planSource();
-    const sanitized = sanitizeTelemetryProperties(name, eventProperties, privacyFilter);
-    const properties = {
-      ...commonProperties,
-      ...sanitized,
-      app_surface: appSurface,
-      plan: plan && PLANS.includes(plan) ? plan : null,
-    };
-    const timestamp = new Date().toISOString();
-    if (queue.length >= MAX_QUEUED) queue.shift();
-    queue.push({ id: randomUUID(), name, at: timestamp, properties });
-    if (queue.length >= BATCH_SIZE) void flush();
-  };
-  const flushHourly = (): void => {
-    const pending = [...featureCounts.entries()];
-    featureCounts.clear();
-    for (const [execution, counts] of pending) send("feature_usage", { execution, ...counts });
-    const health = [...uiHealth.entries()];
-    uiHealth.clear();
-    for (const [surface, totals] of health) telemetryAppSurfaceStorage.run(surface, () => send("ui_health", totals));
-    if (cpu.sampledMs > 0) {
-      runWithTelemetryAppSurface("desktop", () => send("desktop_cpu", {
-        avg_pct: Math.round(cpu.percentMs / cpu.sampledMs * 10) / 10,
-        peak_pct: Math.round(cpu.peak * 10) / 10,
-        high_s: Math.round(cpu.highMs / 1000),
-        sampled_s: Math.round(cpu.sampledMs / 1000),
-      }));
-      cpu = emptyCpu();
-    }
-  };
-  setInterval(flushHourly, FEATURE_FLUSH_MS).unref();
-  return {
-    flush,
-    flushHourly,
-    recordDesktopCpu(percent, elapsedMs): void {
-      if (!telemetryEnabled) return;
-      cpu.percentMs += percent * elapsedMs;
-      cpu.peak = Math.max(cpu.peak, percent);
-      if (percent >= 10) cpu.highMs += elapsedMs;
-      cpu.sampledMs += elapsedMs;
-    },
-    recordUiHealth(sample): void {
-      if (!telemetryEnabled) return;
-      const surface = telemetryAppSurfaceStorage.getStore() ?? args.appSurface;
-      const totals = uiHealth.get(surface) ?? {};
-      for (const [key, value] of Object.entries(sample) as [UiHealthKey, number][]) {
-        totals[key] = UI_HEALTH_PEAKS.includes(key) ? Math.max(totals[key] ?? 0, value) : (totals[key] ?? 0) + value;
-      }
-      uiHealth.set(surface, totals);
-    },
-    recordFeatureUsage(execution, counts): void {
-      if (!telemetryEnabled) return;
-      const bucket = featureCounts.get(execution) ?? {};
-      let added = false;
-      for (const [key, value] of Object.entries(counts) as [FeatureUsageKey, number | undefined][]) {
-        if (typeof value === "number" && Number.isInteger(value) && value > 0) {
-          bucket[key] = (bucket[key] ?? 0) + Math.min(value, 10_000);
-          added = true;
-        }
-      }
-      if (added) featureCounts.set(execution, bucket);
-    },
-    isEnabled: () => telemetryEnabled,
-    pendingCount: () => queue.length,
-    setEnabled(enabled: boolean): void {
-      telemetryEnabled = enabled;
-      if (!enabled) {
-        optOuts += 1;
-        queue.length = 0;
-        featureCounts.clear();
-        uiHealth.clear();
-        cpu = emptyCpu();
-      }
-    },
-    setPlanSource(source): void {
-      planSource = source;
-    },
-    setPrivacyFilter(filter): void {
-      privacyFilter = filter;
-    },
-    setTargetSource(source): void {
-      targetSource = source;
-    },
-    capturePlugin(pluginId, name, properties): void {
-      send(name, { ...properties, plugin_id: pluginId });
-    },
-    capture(event: TelemetryEvent): void {
-      if (event.name === "turn_silent" || (event.name === "turn_failed" && event.properties.error_category !== "stopped")) {
-        return send(event.name, { ...event.properties, failure_origin: turnOrigin(event.properties) });
-      }
-      send(event.name, ("properties" in event ? event.properties : undefined) ?? {});
-    },
-  };
 }

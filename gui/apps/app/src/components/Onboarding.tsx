@@ -84,7 +84,8 @@ export function useSetupProgress() {
   });
   const github = useQuery({
     queryKey: ["cloudroom-github-auth", accountId],
-    enabled: Boolean(accountId) && ready,
+    // Also asked with no account: an environment GITHUB_PERSONAL_ACCESS_TOKEN connects on its own (server-side).
+    enabled: (Boolean(accountId) && ready) || !account.isPending,
     queryFn: ({ signal }) => sdk.cloudroom.githubAuth(signal),
     retry: false,
     refetchInterval: (query) => (query.state.data?.state === "waiting" ? 1500 : false),
@@ -156,7 +157,8 @@ function Setup({ signedOut, fresh, close: closeSetup }: { signedOut: boolean; fr
   };
   useFirstAgentDefault(progress.agents);
   const first = done.findIndex((isDone) => !isDone);
-  const [picked, setPicked] = useState<number | null>(null);
+  // No online login wall: a signed-out install starts at "Connect an agent"; sign-in stays reachable in the sidebar.
+  const [picked, setPicked] = useState<number | null>(first === 0 && !done[0] && !progress.ownCore ? 1 : null);
   const step = picked ?? (first === -1 ? 3 : first);
   const skip = () => { track(STEP_IDS[step] ?? "project", "closed"); close(); };
   const next = () => setPicked(nextStep(done, step));
@@ -281,7 +283,6 @@ function Setup({ signedOut, fresh, close: closeSetup }: { signedOut: boolean; fr
               );
             })}
           </ol>
-          <SharingNote className="mt-auto px-3" />
         </aside>
         <main className="relative flex min-w-0 flex-1 overflow-y-auto px-6 pt-16 pb-8 md:px-[110px] md:py-10">
           {signedOut && step === 0 ? (
@@ -303,19 +304,11 @@ function Setup({ signedOut, fresh, close: closeSetup }: { signedOut: boolean; fr
             {step === 1 && <AgentStep progress={progress} onDone={(detail) => { trackAgentDone(detail); finishAgentStep(); }} stamped={stamped} left={countdown} choices={choices} setChoices={setChoices} onChoiceShown={markChoiceShown} />}
             {step === 2 && <GithubStep progress={progress} next={next} stay={()=>setPicked(2)} />}
             {step === 3 && <ProjectStep close={leave} added={added} setAdded={setAdded} imported={imported} setImported={setImported} />}
-            <SharingNote className="mt-10 md:hidden" />
           </div>
         </main>
       </div>
     </div>
   );
-}
-
-// The first-run notice that usage stats are on, with no click (docs/scopes/onboarding.md). Hidden when sharing is off.
-function SharingNote({ className }: { className: string }) {
-  const config = useSystemConfig().data;
-  if (config?.telemetryAllowed === false || config?.generalSettings.telemetryEnabled !== true) return null;
-  return <p className={cn("text-[12px] leading-relaxed text-(--ob-muted)", className)}>Cloudroom shares usage stats, never your prompts, code, or files. Turn it off in Settings.</p>;
 }
 
 function useSetDefaultAgent() {

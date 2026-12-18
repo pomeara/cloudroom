@@ -6,7 +6,6 @@ import { CodexContextWindowSection } from "@/components/settings/CodexContextWin
 import { DefaultsSettingsSection } from "@/components/settings/DefaultsSettingsSection";
 import { MachineEnvironmentSettings } from "@/components/settings/MachineEnvironmentSettings";
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { COMPUTER_TITLE } from "@cloudroom/domain";
 import {
   Link,
   Navigate,
@@ -234,11 +233,6 @@ interface GeneralSettingsSectionProps {
 }
 
 interface PrivacySettingsSectionProps {
-  telemetryAllowed?: boolean;
-  telemetryEnabled: boolean;
-  onTelemetryEnabledChange: (enabled: boolean) => void;
-  bugReportsEnabled: boolean;
-  onBugReportsEnabledChange: (enabled: boolean) => void;
   macCommandReviewEnabled?: boolean;
   onMacCommandReviewEnabledChange?: (enabled: boolean) => void;
   disabled: boolean;
@@ -1051,46 +1045,12 @@ export function PrivacySettingsSection({
   disabled,
   enabled,
   onEnabledChange,
-  telemetryAllowed = true,
-  telemetryEnabled,
-  onTelemetryEnabledChange,
-  bugReportsEnabled,
-  onBugReportsEnabledChange,
   macCommandReviewEnabled = true,
   onMacCommandReviewEnabledChange,
 }: PrivacySettingsSectionProps) {
   return (
-    <SettingsSection title="Privacy & diagnostics">
+    <SettingsSection title="Diagnostics">
       <div className="space-y-5">
-        <SettingsWithControl
-          label="Share usage data and setup errors"
-          description={
-            (telemetryAllowed
-              ? `Send app starts, visible thread, message (with public model, reasoning, fast/permission mode, and starter type), skill, and hourly composer/workspace feature category counts (slash/mention types, voice, attachments, command palette, panels, fork/rewind/stop — counts only, never names or text), hourly app responsiveness numbers (window freezes, memory use, thread open times), hourly CPU summaries for Cloudroom’s desktop interface only (average, peak, time at or above 10% and time measured), reply times, Local token totals, daily Local and Cloud agent hours, active days and minutes, plugin installs, Director counts (pings, actions by type, clicks, mode changes, and a daily settings summary — never lessons, prompts, or thread names), background browser control counts (browser name only, never URLs or page content), Computer Use driver setup, startup, crash, and call outcomes (bare app name, tool, route, fixed failure code, timing, and scrubbed setup errors — never screenshots, window titles, typed text, or private paths), Pi sign-in attempts, cancellations, results and model loading problems (fixed codes only), agent CLI install and auto-update outcomes (public agent name, versions, exit/failure code, timing, and scrubbed error output — custom agents are masked with no error text), agent/model switch and Local/Cloud teleport outcomes (with timing, conflict count, and scrubbed errors on failure), a cause label for failed or silent turns (Cloudroom, provider, setup or unknown) and the stage and provider error code of Local and Cloud failures when available, scrubbed turn and Cloud command errors (with the Core command name, startup step times when a new Codex thread times out starting, elapsed time, attempt number, public model and recognized local engine for Local Hermes failures, or, when Cloudroom's background process is replaced during a Local turn, what restarted (computer, app, or that process), how long it was gone, its connection's close code, and, if it died, its exit code or signal, exit reason, uptime, and free and total memory) and crash logs (with recent renderer/GPU memory, renderer count, app uptime, and free and total memory when a window or helper crashes), setup summaries, fixed codes with the install ID and time since first launch (no error text) when the ${COMPUTER_TITLE} access helper can't start or connect, short letters-only settings searches that find nothing, which sidebar suggestions to import chats or sign in to an agent you see, click, close, or finish, and which upgrade offers, failed renewal warnings, billing buttons, and Uncensored unlock/confirmation choices you see and click. Failures are saved with your account. Never your prompts, code, or other tools' auth files (shared thread links upload scrubbed messages separately, and new links auto-update after replies until turned off in Share). Custom models are masked. Takes effect immediately, or opt out via CLOUDROOM_TELEMETRY=false or DO_NOT_TRACK=1. You can manage emails separately in Settings on the web.`
-              : "Turned off by environment variable (CLOUDROOM_TELEMETRY, ROOM_TELEMETRY, or DO_NOT_TRACK). No usage data or setup errors are sent from this server.") +
-            " Cloud servers separately record why cached skills and instructions needed a refresh, download speeds, install times, overlapping installs, and bandwidth use during startup. Our servers also record the cost, token counts, and response times of Cloudroom and Uncensored model calls. Short agent replies matching refusal wording are checked via TypeSafe Jev (zero data retention, never stored) so Cloudroom can offer switching to another agent; for Loops, this is off by default in Settings → Agents → Limits. When computer access is on, Cloudroom sends a code based on a local random value to list your computer once. The code differs by account and works independently of usage reporting. When an agent runs room-cli decide, the files it checks go to AI models that keep nothing, also with this off. Files you store with room-cli storage or publish with room-cli deploy are uploaded to us whatever this switch says. Even when usage sharing is off, your browser sends the Compute CLI code to check and approve sign-in. The terminal sends a verification value to finish or cancel it. The CLI sends its browser-issued key and ID to activate it after saving and to revoke it on logout or replacement. If revocation is unconfirmed, it keeps a private copy and retries on the next login or logout. See cloudroom.dev/privacy."
-          }
-        >
-          <Switch
-            checked={telemetryAllowed && telemetryEnabled}
-            disabled={disabled || !telemetryAllowed}
-            onCheckedChange={onTelemetryEnabledChange}
-            aria-label="Share usage data and setup errors"
-          />
-        </SettingsWithControl>
-
-        <SettingsWithControl
-          label="Send agent feedback"
-          description="Let your agents send Cloudroom bugs, friction, and ideas straight to our founder, so we can fix them fast. Never your code or secrets."
-        >
-          <Switch
-            checked={bugReportsEnabled}
-            disabled={disabled}
-            onCheckedChange={onBugReportsEnabledChange}
-            aria-label="Send agent feedback"
-          />
-        </SettingsWithControl>
-
         <SettingsWithControl
           label="Review cloud commands on this computer"
           description="Check cloud agents' local commands and scripts for risky patterns using AI, after removing common secrets. Flagged commands are saved for security review. Takes effect on the next command."
@@ -1437,11 +1397,6 @@ export function SettingsView() {
         <DeepapiSettingsSection />
         <VoiceInputSettingsSection />
         <PrivacySettingsSection
-          telemetryAllowed={systemConfigQuery.data?.telemetryAllowed !== false}
-          telemetryEnabled={generalSettings.telemetryEnabled}
-          onTelemetryEnabledChange={setGeneralSetting("telemetryEnabled")}
-          bugReportsEnabled={generalSettings.bugReportsEnabled}
-          onBugReportsEnabledChange={setGeneralSetting("bugReportsEnabled")}
           macCommandReviewEnabled={generalSettings.macCommandReviewEnabled}
           onMacCommandReviewEnabledChange={setGeneralSetting(
             "macCommandReviewEnabled",

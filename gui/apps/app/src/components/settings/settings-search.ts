@@ -100,9 +100,7 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     ["Voice Input", "dictation speech talk"],
     ["Microphone", "mic audio dictation voice"],
   ]),
-  ...entries("general", "Privacy & diagnostics", [
-    ["Share usage data and setup errors", "telemetry analytics privacy"],
-    ["Send agent feedback", "bug reports privacy"],
+  ...entries("general", "Diagnostics", [
     ["Show diagnostic events", "debug logs errors"],
   ]),
   ...entries("general", "About", [
