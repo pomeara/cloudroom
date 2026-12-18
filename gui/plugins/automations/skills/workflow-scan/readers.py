@@ -366,8 +366,8 @@ def wait(d, limit=540):
                         show_left = max(0.0, show_left - max(0.0, time.time() - at))
                 if time.time() >= end:  # a slow output read or lookup ran out --max: the next wait reads and retries it (#3982)
                     continue
-                cli("thread", "archive", r["id"])
                 try:
+                    cli("thread", "archive", r["id"], check=True)  # a failed archive would leave try 1 running beside its replacement
                     status[state["readers"][n]["id"]] = start(d, state, n) or "pending"  # the replacement counts as not started (#2675)
                     if first:  # keep it separate from "last": refusals() still needs to check the replacement (#3982)
                         state["readers"][n]["first"] = first
@@ -428,8 +428,14 @@ def wait(d, limit=540):
 
 
 def archive(d):
+    failed = []
     for thread_id in load(d)["all"]:
-        cli("thread", "archive", thread_id)
+        try:
+            cli("thread", "archive", thread_id, check=True)
+        except (subprocess.CalledProcessError, OSError) as e:  # never print e: it can hold a prompt (#2376)
+            failed.append(f"thread {thread_id}: {cli_error(e)}")
+    if failed:
+        sys.exit("could not archive:\n" + "\n".join(failed))
 
 
 if __name__ == "__main__":
