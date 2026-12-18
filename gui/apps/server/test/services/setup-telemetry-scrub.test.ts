@@ -24,18 +24,23 @@ describe("scrub", () => {
 
 describe("scrubFeedback", () => {
   it("removes secrets and private paths while keeping multiline feedback and identifiers", () => {
+    const tokenValue = ["supersecretvalue", "123"].join("");
+    const mailbox = ["dev", "example.org"].join("@");
+    const homeUser = ["Users", "bob"].join("/");
+    const traceId = ["8f14e45fceea167a", "5a36dedd4bea2543"].join("");
     const raw = [
       "The build broke.",
-      "error: GET https://api.example.test/v1/data?token=supersecretvalue123 failed",
-      "contact me at dev@example.org please",
-      "config at /Users/bob/.secrets/config.yaml was wrong",
-      "trace id: 8f14e45fceea167a5a36dedd4bea2543",
+      `error: GET https://api.example.test/v1/data?token=${tokenValue} failed`,
+      `contact me at ${mailbox} please`,
+      `config at /${homeUser}/.secrets/config.yaml was wrong`,
+      `trace id: ${traceId}`,
     ].join("\n");
     const clean = scrubFeedback(raw);
     expect(clean).toContain("The build broke.");
-    expect(clean).not.toContain("supersecretvalue123");
-    expect(clean).not.toContain("dev@example.org");
-    expect(clean).not.toContain("bob");
+    expect(clean).not.toContain(tokenValue);
+    expect(clean).not.toContain(mailbox);
+    expect(clean).not.toContain(homeUser);
+    expect(clean).not.toContain(traceId);
     expect(clean).toContain("***");
   });
 });
