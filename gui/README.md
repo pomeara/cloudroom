@@ -31,3 +31,24 @@ pnpm exec turbo run test --filter=@cloudroom/scripts --filter=@cloudroom/config 
 Desktop integration tests open real apps, so run them only in a test environment. The sync and preview helpers in `apps/server/src/assets/` are copies from the core, so change them there.
 
 The build makes runnable bundles, not a signed installer.
+
+## Offline
+
+Cloudroom works with no network for everything local: local threads, all
+locally installed agents and providers, plugins, skills, settings, and
+Mac/PC-access previews over LAN. No account is required — setup opens at
+"Connect an agent" and sign-in stays optional. Usage telemetry was removed:
+no usage data leaves the machine.
+
+Nothing phones home at startup. The only scheduled network touch is the
+release-version check (every 5 minutes); disable it for a hard zero-request
+guarantee:
+
+```sh
+ROOM_UPDATE_CHECK=0      # or CLOUDROOM_UPDATE_CHECK=0, or DO_NOT_TRACK=1
+```
+
+Needs the cloud (sign in when you want them): Cloud threads and sandboxes,
+share links and Wrapped, leaderboard and referrals, phone relay, voice
+transcription backup, bug-report upload, agent model ranking (Cmd+K falls back
+to local ranking offline), and update downloads.

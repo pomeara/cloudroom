@@ -1413,3 +1413,21 @@ takes effect immediately and persists across restarts. SDK callers can use
 `system.updateGeneralSettings` with `telemetryEnabled`. `CLOUDROOM_TELEMETRY=false`,
 `ROOM_TELEMETRY=false`, or `DO_NOT_TRACK=1` always disables telemetry, even when the saved
 preference is enabled. Details: https://cloudroom.dev/privacy.
+
+## Offline mode
+
+Set `ROOM_UPDATE_CHECK=0` (or `CLOUDROOM_UPDATE_CHECK=0`, or `DO_NOT_TRACK=1`)
+on the desktop app for a hard guarantee: zero requests to Cloudroom online
+services, including the release feed. Works for the packaged app and dev mode.
+
+Works offline, no account: local threads, all locally installed agents and
+providers, plugins, skills, settings, and computer-access previews over LAN.
+Usage telemetry has been removed entirely — nothing usage-related leaves the
+machine.
+
+Needs the cloud (optional, sign-in gated): Cloud threads and sandboxes, share
+links and Wrapped, leaderboard and referrals, phone relay, voice transcription
+backup, bug-report upload (default off), agent model ranking and project
+suggestions (both fall back to local behaviour offline), and update downloads.
+`room-cli settings general telemetryEnabled` remains accepted but nothing
+reads it for sending — the sender is gone.

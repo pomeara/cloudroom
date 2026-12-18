@@ -98,3 +98,63 @@ describe("desktop update support", () => {
     expect(consulted).toBe(false);
   });
 });
+
+describe("desktop update check opt-out", () => {
+  const disabled = { autoUpdate: false, versionCheck: false };
+
+  it("ROOM_UPDATE_CHECK=0 disables the version check everywhere", () => {
+    expect(
+      resolveDesktopUpdateSupport({
+        canReplaceAppImage: alwaysReplaceable,
+        env: { ROOM_UPDATE_CHECK: "0" },
+        platform: "macos",
+      }),
+    ).toEqual(disabled);
+    expect(
+      resolveDesktopUpdateSupport({
+        canReplaceAppImage: alwaysReplaceable,
+        env: { ROOM_UPDATE_CHECK: "0", APPIMAGE: APP_IMAGE_PATH },
+        platform: "linux",
+      }),
+    ).toEqual(disabled);
+  });
+
+  it("CLOUDROOM_UPDATE_CHECK accepts the usual off spellings", () => {
+    for (const value of ["false", "no", "n", "off", " 0 "]) {
+      expect(
+        resolveDesktopUpdateSupport({
+          canReplaceAppImage: neverReplaceable,
+          env: { CLOUDROOM_UPDATE_CHECK: value },
+          platform: "windows",
+        }),
+      ).toEqual(disabled);
+    }
+  });
+
+  it("DO_NOT_TRACK also silences the release feed", () => {
+    expect(
+      resolveDesktopUpdateSupport({
+        canReplaceAppImage: alwaysReplaceable,
+        env: { DO_NOT_TRACK: "1" },
+        platform: "macos",
+      }),
+    ).toEqual(disabled);
+  });
+
+  it("on values keep the check on", () => {
+    expect(
+      resolveDesktopUpdateSupport({
+        canReplaceAppImage: neverReplaceable,
+        env: { ROOM_UPDATE_CHECK: "1" },
+        platform: "macos",
+      }),
+    ).toEqual({ autoUpdate: true, versionCheck: true });
+    expect(
+      resolveDesktopUpdateSupport({
+        canReplaceAppImage: neverReplaceable,
+        env: { ROOM_UPDATE_CHECK: "" },
+        platform: "macos",
+      }),
+    ).toEqual({ autoUpdate: true, versionCheck: true });
+  });
+});

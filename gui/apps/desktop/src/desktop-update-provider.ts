@@ -89,9 +89,26 @@ interface ResolveDesktopUpdateSupportArgs {
   platform: RoomDesktopVersionFeedPlatform;
 }
 
+const UPDATE_OFF_VALUES = new Set(["0", "false", "no", "n", "off"]);
+
+/** ROOM_UPDATE_CHECK / CLOUDROOM_UPDATE_CHECK = 0/false/off (or DO_NOT_TRACK set): the desktop
+ *  never phones the release feed — the guarantee that a fully offline install makes zero requests. */
+function updateCheckDisabled(env: NodeJS.ProcessEnv): boolean {
+  if (env.DO_NOT_TRACK?.trim()) return true;
+  for (const raw of [env.ROOM_UPDATE_CHECK ?? env.CLOUDROOM_UPDATE_CHECK]) {
+    const val = raw?.trim().toLowerCase();
+    if (val && UPDATE_OFF_VALUES.has(val)) return true;
+  }
+  return false;
+}
+
 export function resolveDesktopUpdateSupport(
   args: ResolveDesktopUpdateSupportArgs,
 ): DesktopUpdateSupport {
+  if (updateCheckDisabled(args.env)) {
+    return { autoUpdate: false, versionCheck: false };
+  }
+
   // The NSIS installer replaces the per-user install in place, as Squirrel.Mac does on macOS.
   if (args.platform === "macos" || args.platform === "windows") {
     return { autoUpdate: true, versionCheck: true };
